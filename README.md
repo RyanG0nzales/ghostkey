@@ -132,6 +132,4 @@ Flutter · Riverpod · go_router · `cryptography` (Argon2id/AES-GCM) ·
 
 ## License
 
-No license is currently specified, which means **all rights reserved** by
-default. If you want others to reuse the code, add a license (e.g. MIT) — I can
-help with that.
+Released under the [MIT License](LICENSE) © 2026 Ryan Gonzales.

@@ -1,0 +1,10 @@
+GhostKey
+
+A few honest caveats — please review before shipping
+
+flutter_jailbreak_detection is heuristic and bypassable. Treat it as a warning, not a security boundary.
+screen_protector covers iOS only; Android is handled at the Activity level via FLAG_SECURE, which is app-wide rather than per-screen — fine for a vault.
+I used cryptography (pure Dart, audited) rather than pointycastle directly. If you'd prefer a native-backed crypto provider (e.g. cryptography_flutter) for performance, swap that in.
+Biometric "wrapping" is now bound to hardware-backed, biometric-gated keys: the vault key is encrypted under an Android Keystore RSA key (setUserAuthenticationRequired) / iOS Secure Enclave EC key (.biometryCurrentSet). Encryption uses the public half (no prompt, so arming is seamless); decryption requires a live biometric the OS will only satisfy with the current enrollment. The wrapped blob at rest is useless without producing a biometric on-device. NOTE: the native paths (android/.../MainActivity.kt, ios/Runner/AppDelegate.swift) must be built and tested on real devices — the iOS Secure Enclave is unavailable on the simulator (it falls back to a software key there).
+I deliberately skipped file-picker for import/export and used clipboard/paste — fewer permissions, fewer plugins, easier to reason about. Add file_picker if you want true file-based flows.
+Release signing reads from android/key.properties (git-ignored; see android/key.properties.example). When that file is absent the build falls back to the debug key AND logs a loud warning — do not publish a debug-signed artifact. No CI yet.

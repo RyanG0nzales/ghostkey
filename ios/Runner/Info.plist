@@ -8,6 +8,12 @@
 	<string>GhostKey</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>GhostKey uses Face ID to unlock your encrypted vault on this device.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>GhostKey uses local networking to serve your vault to browsers on your Wi-Fi network when LAN Access is enabled.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_https._tcp</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

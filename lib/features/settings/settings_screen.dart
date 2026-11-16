@@ -12,6 +12,7 @@ import '../../core/crypto/key_derivation.dart';
 import '../../core/crypto/vault_cipher.dart';
 import '../../data/services/import_export_service.dart';
 import '../../widgets/chrome.dart' as chrome;
+import '../lan/lan_access_tile.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -127,8 +128,9 @@ class SettingsScreen extends ConsumerWidget {
               enabled: session != null,
               onTap: session == null ? null : () => _importCsv(context, ref),
             ),
-            const chrome.SectionLabel('danger'),
-            ListTile(
+            const chrome.SectionLabel('lan access'),
+            const LanAccessTile(),
+            const chrome.SectionLabel('danger'),            ListTile(
               leading: Icon(
                 Icons.delete_forever_outlined,
                 color: Theme.of(context).colorScheme.error,

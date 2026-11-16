@@ -17,6 +17,8 @@ import '../data/models/vault_entry.dart';
 import '../data/repositories/vault_repository.dart';
 import '../data/services/breach_check_service.dart';
 import '../data/services/password_generator.dart';
+import '../features/lan/lan_cert_store.dart';
+import '../features/lan/lan_server.dart';
 
 // ----- singletons -----
 final secureStoreProvider = Provider<SecureKeyStore>((_) => SecureKeyStore());
@@ -241,4 +243,114 @@ Future<SecretKey> importKeyFromBiometric(
 ) async {
   final bytes = await wrapper.unwrap(wrapped);
   return SecretKey(bytes);
+}
+
+
+// ----- LAN Access -----
+
+final _lanCertStoreProvider = Provider<LanCertStore>((_) => LanCertStore());
+
+/// Manages the lifecycle of the LAN HTTPS server.
+///
+/// Listens to [vaultSessionProvider]:
+///  - When the session becomes null (vault locked, auto-lock, app backgrounded)
+///    the LAN session token is immediately invalidated. The HTTPS server keeps
+///    running so the browser shows the unlock form without a connection error.
+///  - When the session becomes non-null again (vault re-unlocked on the phone)
+///    the repository reference is updated so the browser can re-authenticate.
+final lanServerProvider =
+    StateNotifierProvider<LanServerNotifier, LanServerState>(
+  (ref) {
+    final notifier = LanServerNotifier(
+      ref,
+      bruteforceGuard: ref.read(bruteforceGuardProvider),
+      certStore: ref.read(_lanCertStoreProvider),
+    );
+    ref.listen<VaultSession?>(vaultSessionProvider, (_, session) {
+      if (session == null) {
+        notifier._onVaultLocked();
+      } else {
+        notifier._onVaultUnlocked(session);
+      }
+    });
+    return notifier;
+  },
+);
+
+class LanServerNotifier extends StateNotifier<LanServerState> {
+  LanServerNotifier(
+    this._ref, {
+    required BruteforceGuard bruteforceGuard,
+    required LanCertStore certStore,
+  }) : super(const LanServerState.stopped()) {
+    _server = LanServer(
+      bruteforceGuard: bruteforceGuard,
+      certStore: certStore,
+      onVerifyPassword: _verifyPassword,
+    );
+  }
+
+  final Ref _ref;
+  late final LanServer _server;
+
+  /// Starts the HTTPS server. The vault must be unlocked first.
+  Future<void> start() async {
+    final session = _ref.read(vaultSessionProvider);
+    if (session == null) {
+      state = const LanServerState(
+        status: LanServerStatus.error,
+        error: 'Vault must be unlocked before starting LAN Access.',
+      );
+      return;
+    }
+    state = const LanServerState(status: LanServerStatus.starting);
+    final nextState = await _server.start(session.repository);
+    state = nextState;
+  }
+
+  Future<void> stop() async {
+    await _server.stop();
+    state = const LanServerState.stopped();
+  }
+
+  /// Verifies [password] using the same Argon2id + verifier mechanism as the
+  /// app's own unlock flow. Called by [LanServer] during /api/unlock.
+  /// The password value is never logged.
+  Future<bool> _verifyPassword(String password) async {
+    final store = _ref.read(secureStoreProvider);
+    final salt = await store.readSalt();
+    final verifier = await store.readVerifier();
+    if (salt == null || verifier == null) return false;
+    try {
+      final key = await _ref
+          .read(keyDerivationProvider)
+          .deriveKey(masterPassword: password, salt: salt);
+      final cipher = VaultCipher(key);
+      final result = await cipher.decryptString(verifier);
+      return result == 'GHOSTKEY_OK_v1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Called when the vault locks. Invalidates the LAN session immediately;
+  /// the HTTPS server keeps running so the browser can re-authenticate.
+  void _onVaultLocked() {
+    _server.onVaultLocked();
+    if (state.status == LanServerStatus.running) {
+      // Re-emit same running state so the UI knows a session is now required.
+      state = LanServerState(
+        status: LanServerStatus.running,
+        address: state.address,
+        port: state.port,
+        fingerprint: state.fingerprint,
+      );
+    }
+  }
+
+  /// Called when the vault is re-unlocked. Updates the repository reference
+  /// so the browser can authenticate and read entries again.
+  void _onVaultUnlocked(VaultSession session) {
+    _server.onVaultUnlocked(session.repository);
+  }
 }

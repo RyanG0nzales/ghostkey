@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as pkg_crypto;
 import 'package:cryptography/cryptography.dart';
 
 /// AES-256-GCM authenticated encryption.
@@ -60,5 +61,30 @@ class VaultCipher {
       out[i] = _random.nextInt(256);
     }
     return out;
+  }
+
+  /// Computes HMAC-SHA256(vault_key, "GHOSTKEY_LAN_v1" || [challenge]) and
+  /// returns the 32-byte MAC.
+  ///
+  /// Used by the LAN server's challenge-response authentication. The vault key
+  /// is extracted transiently and zeroed after use; it is never returned to
+  /// the caller. The [challenge] must be a fresh 32-byte random value issued
+  /// by the server for this single handshake.
+  ///
+  /// NOTE: a captured (challenge, proof) pair allows offline Argon2id-based
+  /// dictionary attacks. The defence is Argon2id's cost parameters, not this
+  /// protocol. Use a strong master password.
+  Future<List<int>> computeLanHmac(Uint8List challenge) async {
+    final rawKeyBytes = await _key.extractBytes();
+    final keyBytes = Uint8List.fromList(rawKeyBytes);
+    try {
+      const context = 'GHOSTKEY_LAN_v1';
+      final data = Uint8List.fromList([...utf8.encode(context), ...challenge]);
+      final mac = pkg_crypto.Hmac(pkg_crypto.sha256, keyBytes).convert(data);
+      return mac.bytes;
+    } finally {
+      // Zero our mutable copy in memory as a defence-in-depth measure.
+      keyBytes.fillRange(0, keyBytes.length, 0);
+    }
   }
 }
